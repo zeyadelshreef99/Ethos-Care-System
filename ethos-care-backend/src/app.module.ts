@@ -1,4 +1,9 @@
-import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import {
+  MiddlewareConsumer,
+  Module,
+  NestModule,
+  RequestMethod,
+} from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { CasesModule } from './cases/cases.module';
@@ -43,8 +48,12 @@ import {
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     // Strict rate limit on login endpoint (5 req/min per IP)
-    consumer.apply(AuthRateLimitMiddleware).forRoutes('api/auth/login');
-    // General rate limit on all API endpoints (30 req/min per IP)
+    // Nest adds the global /api prefix itself; including it here skips /api/auth/login.
+    consumer.apply(AuthRateLimitMiddleware).forRoutes({
+      path: 'auth/login',
+      method: RequestMethod.POST,
+    });
+    // Separate read (300/min) and write (60/min) budgets per client IP.
     consumer.apply(RateLimitMiddleware).forRoutes('*');
   }
 }

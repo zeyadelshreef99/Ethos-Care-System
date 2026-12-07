@@ -138,14 +138,11 @@ export default function CaseDetailsPage() {
     const loadData = async () => {
       try {
         setLoading(true);
-        const [caseResponse, historyResponse] = await Promise.all([
-          casesService.getById(id),
-          casesService.getHistory(id),
-        ]);
+        const caseResponse = await casesService.getById(id);
 
         if (!cancelled) {
           setCaseData(caseResponse);
-          setHistoryData(historyResponse);
+          setHistoryData(caseResponse.history ?? []);
         }
       } catch (err) {
         console.error(err);
@@ -176,17 +173,28 @@ export default function CaseDetailsPage() {
     }
     try {
       setActionLoading(true);
-      await casesService.transition(id, action, reason);
-      const [updatedCase, updatedHistory] = await Promise.all([
-        casesService.getById(id),
-        casesService.getHistory(id),
-      ]);
-      setCaseData(updatedCase);
-      setHistoryData(updatedHistory);
+      const transitioned = await casesService.transition(id, action, reason);
+      // The decision is saved at this point. A failed refresh must not look like
+      // a failed decision and encourage the user to submit the action again.
+      setCaseData((current) => current ? { ...current, ...transitioned } : transitioned);
       setDirectorNote("");
+      try {
+        const updatedCase = await casesService.getById(id);
+        setCaseData(updatedCase);
+        setHistoryData(updatedCase.history ?? []);
+      } catch (refreshError) {
+        console.error(refreshError);
+        toast("تم حفظ القرار، لكن تعذر تحديث العرض. حدّث الصفحة لعرض السجل.", "warning");
+      }
     } catch (err) {
       console.error(err);
-      const message = (err as { response?: { data?: { message?: string } } }).response?.data?.message;
+      const response = (err as {
+        response?: { status?: number; data?: { message?: string; retryAfterSeconds?: number } };
+      }).response;
+      const retryAfter = response?.data?.retryAfterSeconds;
+      const message = response?.status === 429 && retryAfter
+        ? `تم تجاوز حد الطلبات مؤقتًا. حاول بعد ${retryAfter} ثانية.`
+        : response?.data?.message;
       toast(message || "حدث خطأ أثناء محاولة تحديث الحالة", "error");
     } finally {
       setActionLoading(false);

@@ -286,9 +286,11 @@ export default function CasePrintView({ caseRecord }: CasePrintViewProps) {
             { label: "التلفاز", value: formData?.housing?.tv },
             { label: "الثلاجة", value: formData?.housing?.fridge },
             { label: "الغسالة", value: formData?.housing?.washingMachine },
-            { label: "فرن خبيز", value: formData?.housing?.oven },
-            { label: "كومبيوتر", value: formData?.housing?.computer },
-            { label: "إنترنت", value: formData?.housing?.internet },
+            ...[
+              { label: "فرن خبيز", value: formData?.housing?.oven },
+              { label: "كومبيوتر", value: formData?.housing?.computer },
+              { label: "إنترنت", value: formData?.housing?.internet },
+            ].filter((item) => item.value),
           ]}
         />
         {legacyHousingTags.length > 0 && (

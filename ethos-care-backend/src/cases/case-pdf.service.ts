@@ -450,9 +450,16 @@ export class CasePdfService {
             ${this.renderDetailCard('التلفاز', this.valueOf(housing.tv))}
             ${this.renderDetailCard('الثلاجة', this.valueOf(housing.fridge))}
             ${this.renderDetailCard('الغسالة', this.valueOf(housing.washingMachine))}
-            ${this.renderDetailCard('فرن خبيز', this.valueOf(housing.oven))}
-            ${this.renderDetailCard('كومبيوتر', this.valueOf(housing.computer))}
-            ${this.renderDetailCard('إنترنت', this.valueOf(housing.internet))}
+            ${[
+              ['فرن خبيز', housing.oven],
+              ['كومبيوتر', housing.computer],
+              ['إنترنت', housing.internet],
+            ]
+              .filter(([, value]) => this.getString(value))
+              .map(([label, value]) =>
+                this.renderDetailCard(this.getString(label), value),
+              )
+              .join('')}
           </div>
           ${
             legacyHousingTags.length
