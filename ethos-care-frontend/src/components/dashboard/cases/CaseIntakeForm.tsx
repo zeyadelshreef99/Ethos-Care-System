@@ -166,9 +166,6 @@ const HOUSE_RADIO_OPTIONS: Record<string, string[]> = {
   tv: ["لا يوجد", "عادي", "شاشة"],
   fridge: ["لا يوجد", "يوجد"],
   washingMachine: ["لا يوجد", "عادية", "هاف", "أوتوماتيك"],
-  oven: ["لا يوجد", "يوجد"],
-  computer: ["لا يوجد", "للتعليم", "للتسلية"],
-  internet: ["لا يوجد", "يوجد"],
 };
 
 const DEFAULT_INCOMES: Record<string, string> = {
@@ -632,9 +629,9 @@ function buildInitialFormData(
         tv: existing?.housing.tv ?? "لا يوجد",
         fridge: existing?.housing.fridge ?? "لا يوجد",
         washingMachine: existing?.housing.washingMachine ?? "لا يوجد",
-        oven: existing?.housing.oven ?? "لا يوجد",
-        computer: existing?.housing.computer ?? "لا يوجد",
-        internet: existing?.housing.internet ?? "لا يوجد",
+        oven: existing?.housing.oven ?? "",
+        computer: existing?.housing.computer ?? "",
+        internet: existing?.housing.internet ?? "",
         rentAmount:
           existing?.housing.rentAmount ??
           existing?.finance.expenses?.إيجار ??
@@ -2265,9 +2262,6 @@ export default function CaseIntakeForm({
                   tv: "التلفاز",
                   fridge: "الثلاجة",
                   washingMachine: "الغسالة",
-                  oven: "فرن خبيز",
-                  computer: "كومبيوتر",
-                  internet: "إنترنت",
                 }[key]}
               </span>
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">

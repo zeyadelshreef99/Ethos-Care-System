@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 
 function getCorsOrigins(): string[] | true {
   const origins = process.env.CORS_ORIGINS;
@@ -19,12 +20,18 @@ function getCorsOrigins(): string[] | true {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // Azure App Service sits behind its managed reverse proxy. Trust only that hop,
+  // so rate limits see the client IP rather than grouping users under the proxy.
+  // Direct/local deployments keep Express's default of not trusting forwarded IPs.
+  if (process.env.WEBSITE_INSTANCE_ID) app.set('trust proxy', 1);
 
   app.enableCors({
     origin: getCorsOrigins(),
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
+    exposedHeaders: ['Retry-After'],
   });
 
   // Enable global validation pipe

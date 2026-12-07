@@ -384,7 +384,12 @@ export class CasesService {
             },
           },
         },
-        history: true,
+        history: {
+          orderBy: { performedAt: 'desc' },
+          include: {
+            performedBy: { select: { id: true, name: true, role: true } },
+          },
+        },
         assignedTo: true,
       },
     });
