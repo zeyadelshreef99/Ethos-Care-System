@@ -433,7 +433,10 @@ export class CasesService {
         const differences = written
           .filter(
             ([, value, saved]) =>
-              value?.trim() && value.trim() !== (saved ?? '').trim(),
+              value?.trim() &&
+              // الدخل يبدأ بصفر في الاستمارة، فليس معلومة كتبها المتطوع
+              value.trim() !== '0' &&
+              value.trim() !== (saved ?? '').trim(),
           )
           .map(([label, value]) => `${label}: ${value?.trim()}`);
         const names = (members ?? [])

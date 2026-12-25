@@ -7,6 +7,7 @@ const ROUTE_LABELS: Record<string, string> = {
   dashboard: "لوحة التحكم",
   cases: "الحالات",
   families: "الأسر",
+  visits: "النزولات",
   locations: "المواقع",
   reports: "التقارير",
   news: "الأخبار",

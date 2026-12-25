@@ -6,6 +6,7 @@ import OverviewStats from "@/components/dashboard/OverviewStats";
 import ImmediateSearch from "@/components/dashboard/ImmediateSearch";
 import DashboardGreeting from "@/components/dashboard/DashboardGreeting";
 import LiveOverview from "@/components/dashboard/LiveOverview";
+import VisitStats from "@/components/dashboard/VisitStats";
 import FormStats from "@/components/dashboard/FormStats";
 
 export default function Home() {
@@ -32,6 +33,7 @@ export default function Home() {
       <OverviewStats />
       <ImmediateSearch />
       <LiveOverview />
+      <VisitStats />
       <FormStats />
     </div>
   );

@@ -73,6 +73,7 @@ const ACTION_LABELS: Record<string, string> = {
   ...DIRECTOR_ACTIONS,
   CREATED: "إنشاء الحالة",
   CREATED_WITH_FAMILY: "إنشاء الحالة",
+  CREATED_FIELD_VISIT: "تسجيل من نزولة",
   review: "رفع للمدير",
   execute: "بدء التنفيذ",
   complete: "تم التنفيذ",

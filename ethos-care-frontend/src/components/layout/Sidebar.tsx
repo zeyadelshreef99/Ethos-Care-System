@@ -27,6 +27,12 @@ const NAV_ITEMS: NavItem[] = [
     roles: ["ADMIN", "CEO", "CASE_WORKER", "CALL_CENTER"],
   },
   {
+    href: "/dashboard/visits",
+    icon: "add_link",
+    label: "النزولات",
+    roles: ["ADMIN", "CEO", "CASE_WORKER"],
+  },
+  {
     href: "/dashboard/reports",
     icon: "table_view",
     label: "الاستخراجات",

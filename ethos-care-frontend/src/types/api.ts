@@ -97,6 +97,8 @@ export interface CaseIntakeFormData {
     age: string;
     gender: string;
     mobile: string;
+    // تُسأل في استمارة النزولة فقط (باقي الاستمارات تأخذها من ملف الأسرة)
+    socialStatus?: string;
     job: string;
     monthlyIncome: string;
     educationState: string;

@@ -64,6 +64,19 @@ describe('visit report', () => {
   });
 });
 
+it('counts the support type when no item was picked', () => {
+  const { needs } = buildVisitReport(
+    [],
+    [
+      makeCase({
+        caseType: 'سقف، دعم طبي',
+        formData: { support: { items: [] } },
+      }),
+    ],
+  );
+  expect(needs.map((n) => n.name)).toEqual(['سقف', 'دعم طبي']);
+});
+
 describe('visit stats', () => {
   it('adds up volunteers across visits; active means sent a case', () => {
     const now = new Date('2026-12-26T00:00:00Z');

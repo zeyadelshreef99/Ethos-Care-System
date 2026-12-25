@@ -23,6 +23,8 @@ export interface PendingSubmission<T> {
 export interface UseOfflineDraftOptions<T> {
   /** Unique storage key — e.g. "case-draft-new" or "case-draft-{id}" */
   storageKey: string;
+  /** Offline queue key — forms that submit elsewhere (visit links) keep their own */
+  queueKey?: string;
   /** Debounce delay in ms for auto-save (default 800) */
   debounceMs?: number;
   /** Called when a queued submission should be sent to the server */
@@ -80,12 +82,12 @@ function writeJSON(key: string, value: unknown) {
   }
 }
 
-function readQueue<T>(): PendingSubmission<T>[] {
-  return readJSON<PendingSubmission<T>[]>(QUEUE_KEY) ?? [];
+function readQueue<T>(key: string): PendingSubmission<T>[] {
+  return readJSON<PendingSubmission<T>[]>(key) ?? [];
 }
 
-function writeQueue<T>(queue: PendingSubmission<T>[]) {
-  writeJSON(QUEUE_KEY, queue);
+function writeQueue<T>(key: string, queue: PendingSubmission<T>[]) {
+  writeJSON(key, queue);
 }
 
 /* ------------------------------------------------------------------ */
@@ -95,7 +97,7 @@ function writeQueue<T>(queue: PendingSubmission<T>[]) {
 export function useOfflineDraft<T>(
   options: UseOfflineDraftOptions<T>,
 ): UseOfflineDraftReturn<T> {
-  const { storageKey, debounceMs = 800, onSync } = options;
+  const { storageKey, queueKey = QUEUE_KEY, debounceMs = 800, onSync } = options;
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
   const [isOnline, setIsOnline] = useState(() =>
@@ -121,8 +123,8 @@ export function useOfflineDraft<T>(
 
   // Update pending count on mount
   useEffect(() => {
-    setPendingCount(readQueue().length);
-  }, []);
+    setPendingCount(readQueue(queueKey).length);
+  }, [queueKey]);
 
   // Flush the queue when back online — and on the next visit too (pendingCount
   // is only known after mount, so it must be a dependency).
@@ -187,53 +189,55 @@ export function useOfflineDraft<T>(
           })
           .catch(() => {
             // Failed — add to queue
-            const queue = readQueue<T>();
+            const queue = readQueue<T>(queueKey);
             queue.push({
               id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
               payload,
               queuedAt: Date.now(),
             });
-            writeQueue(queue);
+            writeQueue(queueKey, queue);
             setPendingCount(queue.length);
             setSyncStatus("error");
           });
       } else {
         // Offline — add to queue
-        const queue = readQueue<T>();
+        const queue = readQueue<T>(queueKey);
         queue.push({
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           payload,
           queuedAt: Date.now(),
         });
-        writeQueue(queue);
+        writeQueue(queueKey, queue);
         setPendingCount(queue.length);
         setSyncStatus("offline");
       }
     },
-    [isOnline, onSync, clearDraft],
+    [isOnline, onSync, clearDraft, queueKey],
   );
 
   const flushQueue = useCallback(async () => {
     if (!onSync || syncingRef.current) return;
     syncingRef.current = true;
 
-    const queue = readQueue<T>();
-    const remaining: PendingSubmission<T>[] = [];
-
-    for (const entry of queue) {
+    let failed = false;
+    for (const entry of readQueue<T>(queueKey)) {
       try {
         setSyncStatus("syncing");
         await onSync(entry.payload);
+        // Remove only what was sent: a case queued meanwhile must survive the flush.
+        writeQueue(
+          queueKey,
+          readQueue<T>(queueKey).filter((item) => item.id !== entry.id),
+        );
       } catch {
-        remaining.push(entry);
+        failed = true;
       }
     }
 
-    writeQueue(remaining);
-    setPendingCount(remaining.length);
-    setSyncStatus(remaining.length > 0 ? "error" : "synced");
+    setPendingCount(readQueue(queueKey).length);
+    setSyncStatus(failed ? "error" : "synced");
     syncingRef.current = false;
-  }, [onSync]);
+  }, [onSync, queueKey]);
 
   // Cleanup timer
   useEffect(() => {

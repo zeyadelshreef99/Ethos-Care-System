@@ -38,6 +38,20 @@ interface CaseFormDraft {
   priority: CasePriority;
   description: string;
   formData: CaseIntakeFormData;
+  /** يثبت مع المسودة حتى لا تتكرر الحالة لو اتبعتت مرتين (لينك النزولة) */
+  submissionId?: string;
+  writtenAt?: string;
+}
+
+/** تسجيل من لينك نزولة: بلا حساب وبلا ملف أسرة قائم */
+export interface VisitFormOptions {
+  key: string;
+  closed: boolean;
+  submit: (
+    payload: CreateCaseDto,
+    meta: { submissionId: string; writtenAt: string },
+  ) => Promise<void>;
+  loadLocations: () => Promise<LocationRecord[]>;
 }
 
 interface CaseIntakeFormProps {
@@ -49,6 +63,7 @@ interface CaseIntakeFormProps {
   currentUserRole: string;
   onSubmit: (payload: CreateCaseDto) => Promise<void>;
   onDelete?: () => Promise<void>;
+  visit?: VisitFormOptions;
 }
 
 interface SectionCardProps {
@@ -87,6 +102,11 @@ const CASE_TYPE_TO_SUPPORT_CATEGORIES: Record<string, string[]> = {
   "مرافق وخدمات": ["المرافق"],
   "تجهيز عرائس": ["تجهيز عرائس"],
 };
+
+const SOCIAL_STATUSES = ["متزوج/ة", "أرمل/ة", "مطلق/ة", "أعزب"] as const;
+
+const latinDigits = (value: string) =>
+  value.replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
 
 const RELIGIONS = ["مسلم", "مسيحي"] as const;
 const PRIORITY_OPTIONS: Array<{ label: string; value: CasePriority }> = [
@@ -749,13 +769,16 @@ export default function CaseIntakeForm({
   currentUserRole,
   onSubmit,
   onDelete,
+  visit,
 }: CaseIntakeFormProps) {
   // v2: مسودات المفتاح القديم كُتبت دون أن تُسترجع أبدًا فلا يُعتمد عليها
-  const draftKey = caseRecord?.id
-    ? `case-draft-v2-${caseRecord.id}`
-    : initialFamilyId
-      ? `case-draft-v2-new-${initialFamilyId}`
-      : "case-draft-v2-new";
+  const draftKey = visit
+    ? `visit-draft-${visit.key}`
+    : caseRecord?.id
+      ? `case-draft-v2-${caseRecord.id}`
+      : initialFamilyId
+        ? `case-draft-v2-new-${initialFamilyId}`
+        : "case-draft-v2-new";
 
   // Build the API payload from a draft. Shared by the online submit path and the
   // offline sync handler, so a queued submission is sent identically once back online.
@@ -794,6 +817,22 @@ export default function CaseIntakeForm({
     [currentUserName, initialFamilyId],
   );
 
+  const visitSubmit = visit?.submit;
+  const sendNewCase = useCallback(
+    async (source: CaseFormDraft) => {
+      const payload = buildCasePayload(source);
+      if (!visitSubmit) {
+        await casesService.create(payload);
+        return;
+      }
+      await visitSubmit(payload, {
+        submissionId: source.submissionId ?? crypto.randomUUID(),
+        writtenAt: source.writtenAt ?? new Date().toISOString(),
+      });
+    },
+    [buildCasePayload, visitSubmit],
+  );
+
   const {
     loadDraft,
     saveDraft: saveDraftToLocal,
@@ -805,11 +844,12 @@ export default function CaseIntakeForm({
     pendingCount,
   } = useOfflineDraft<CaseFormDraft>({
     storageKey: draftKey,
+    queueKey: visit ? `visit-queue-${visit.key}` : undefined,
     // Only new-case entry is queued for offline sync — the volunteer-in-the-field case.
     onSync:
       mode === "create"
         ? async (queuedDraft) => {
-            await casesService.create(buildCasePayload(queuedDraft));
+            await sendNewCase(queuedDraft);
           }
         : undefined,
   });
@@ -821,6 +861,12 @@ export default function CaseIntakeForm({
   const [localDraft] = useState<CaseFormDraft | null>(() =>
     mode === "create" ? loadDraft() : null,
   );
+  // في النزولة لا نختار نوع دعم مسبقًا: المتطوع لا يراجع الحالة بعد إرسالها،
+  // والاختيار المنسي يدخل في إحصائيات الاحتياج
+  const emptyDraft = (): CaseFormDraft => ({
+    ...buildInitialFormData(undefined, currentUserName),
+    ...(visit ? { caseType: "", caseTypes: [] } : {}),
+  });
   const [draft, setDraft] = useState<CaseFormDraft>(() => {
     const local = localDraft;
     if (local) {
@@ -828,7 +874,7 @@ export default function CaseIntakeForm({
       return {
         ...local,
         caseTypes:
-          local.caseTypes && local.caseTypes.length > 0
+          local.caseTypes && (visit || local.caseTypes.length > 0)
             ? local.caseTypes
             : parseCaseTypes(local.caseType),
         formData: {
@@ -840,7 +886,7 @@ export default function CaseIntakeForm({
         },
       };
     }
-    return buildInitialFormData(caseRecord, currentUserName);
+    return visit ? emptyDraft() : buildInitialFormData(caseRecord, currentUserName);
   });
   const [sectionsOpen, setSectionsOpen] = useState<Record<string, boolean>>(
     Object.fromEntries(SECTION_IDS.map((id) => [id, true])),
@@ -856,6 +902,7 @@ export default function CaseIntakeForm({
   // أخطاء التحقق بجانب كل حقل (بدل toast فقط)
   const [errors, setErrors] = useState<{
     fullName?: string;
+    nationalId?: string;
     center?: string;
     caseTypes?: string;
   }>({});
@@ -863,14 +910,16 @@ export default function CaseIntakeForm({
   const centerRef = useRef<HTMLSelectElement>(null);
   const caseTypesRef = useRef<HTMLDivElement>(null);
 
-  const clearError = (key: "fullName" | "center" | "caseTypes") =>
+  const nationalIdRef = useRef<HTMLInputElement>(null);
+
+  const clearError = (key: "fullName" | "nationalId" | "center" | "caseTypes") =>
     setErrors((current) =>
       current[key] ? { ...current, [key]: undefined } : current,
     );
 
   const hasManagerAccess =
     currentUserRole === "CEO" || currentUserRole === "ADMIN";
-  const isVolunteer = currentUserRole === "VOLUNTEER";
+  const isVolunteer = Boolean(visit) || currentUserRole === "VOLUNTEER";
 
   // Auto-save: حالة جديدة فقط، وبعد أول تفاعل من المستخدم — حتى لا تُحفظ
   // مسودة لم يكتب فيها أحد (تحميل بيانات الأسرة أو تفريغ الاستمارة بعد الإرسال).
@@ -889,12 +938,13 @@ export default function CaseIntakeForm({
     setDraft(buildInitialFormData(caseRecord, currentUserName));
   }, [caseRecord, currentUserName]);
 
+  const loadVisitLocations = visit?.loadLocations;
   useEffect(() => {
     let cancelled = false;
 
     const loadOptions = async () => {
       try {
-        const locationRows = await locationsService.getAll();
+        const locationRows = await (loadVisitLocations ?? locationsService.getAll)();
         if (cancelled) return;
         setLocations(locationRows);
         // تحديث الكاش لاستخدامه عند العمل بدون اتصال لاحقًا
@@ -910,7 +960,7 @@ export default function CaseIntakeForm({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadVisitLocations]);
 
   useEffect(() => {
     const derived = deriveBirthInfo(draft.formData.person.nationalId);
@@ -1434,6 +1484,11 @@ export default function CaseIntakeForm({
     if (!draft.formData.person.fullName.trim()) {
       nextErrors.fullName = "يجب إدخال اسم رب الأسرة.";
     }
+    // المتطوع لا يرى الحالة بعد إرسالها، فلن يقدر يصحّح رقمًا ناقصًا
+    const nationalId = draft.formData.person.nationalId.trim();
+    if (visit && nationalId && nationalId.length !== 14) {
+      nextErrors.nationalId = "الرقم القومي 14 رقم. لو مش معاك سيبه فاضي.";
+    }
     if (!draft.formData.person.center.trim()) {
       nextErrors.center = "يجب اختيار المركز.";
     }
@@ -1441,12 +1496,12 @@ export default function CaseIntakeForm({
       nextErrors.caseTypes = "يجب اختيار نوع الدعم أو التدخل.";
     }
 
-    if (nextErrors.fullName || nextErrors.center || nextErrors.caseTypes) {
+    if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       toast("يرجى استكمال الحقول المطلوبة.", "warning");
 
       // فتح الأقسام المعنية ونقل التركيز لأول حقل خاطئ
-      if (nextErrors.fullName || nextErrors.center) {
+      if (nextErrors.fullName || nextErrors.nationalId || nextErrors.center) {
         setSectionsOpen((current) => ({ ...current, case: true }));
       }
       if (nextErrors.caseTypes) {
@@ -1456,6 +1511,8 @@ export default function CaseIntakeForm({
       window.setTimeout(() => {
         if (nextErrors.fullName) {
           fullNameRef.current?.focus();
+        } else if (nextErrors.nationalId) {
+          nationalIdRef.current?.focus();
         } else if (nextErrors.center) {
           centerRef.current?.focus();
         } else if (nextErrors.caseTypes) {
@@ -1471,15 +1528,24 @@ export default function CaseIntakeForm({
 
     setErrors({});
 
-    const payload = buildCasePayload(draft);
+    // وقت الكتابة ورقم الإرسال يثبتان هنا، قبل أي انتظار للنت
+    const source: CaseFormDraft = visit
+      ? {
+          ...draft,
+          submissionId: draft.submissionId ?? crypto.randomUUID(),
+          writtenAt: new Date().toISOString(),
+        }
+      : draft;
+    if (visit) setDraft(source);
 
     // Offline new-case entry: store locally and let the sync queue submit it
     // automatically once the connection returns (no data loss in the field).
     if (mode === "create" && !isOnline) {
-      queueSubmission(draft);
+      queueSubmission(source);
       clearLocalDraft();
       touched.current = false;
-      setDraft(buildInitialFormData(undefined, currentUserName));
+      setDraft(emptyDraft());
+      if (visit) window.scrollTo({ top: 0, behavior: "smooth" });
       toast(
         "لا يوجد اتصال — تم حفظ الحالة محليًا وسيتم إرسالها تلقائيًا عند عودة الإنترنت.",
         "success",
@@ -1489,20 +1555,21 @@ export default function CaseIntakeForm({
 
     try {
       setSaving(true);
-      await onSubmit(payload);
+      if (visit) await sendNewCase(source);
+      else await onSubmit(buildCasePayload(source));
       clearLocalDraft();
       // لو الصفحة بقيت مفتوحة بعد الإنشاء (المتطوع) نبدأ استمارة جديدة فارغة
       if (mode === "create") {
         touched.current = false;
-        setDraft(buildInitialFormData(undefined, currentUserName));
+        setDraft(emptyDraft());
       }
     } catch (error) {
       // A genuine network failure while nominally "online": queue it instead of losing it.
       if (mode === "create" && isNetworkError(error)) {
-        queueSubmission(draft);
+        queueSubmission(source);
         clearLocalDraft();
         touched.current = false;
-        setDraft(buildInitialFormData(undefined, currentUserName));
+        setDraft(emptyDraft());
         toast(
           "تعذّر الإرسال الآن — تم حفظ الحالة محليًا وستُرسل تلقائيًا عند عودة الإنترنت.",
           "warning",
@@ -1551,6 +1618,18 @@ export default function CaseIntakeForm({
     }
   };
 
+  // النزولة اتقفلت: تبقى مزامنة الحالات المكتوبة بدون نت فقط
+  if (visit?.closed) {
+    return pendingCount > 0 ? (
+      <SyncStatusBar
+        syncStatus={syncStatus}
+        isOnline={isOnline}
+        lastSavedAt={lastSavedAt}
+        pendingCount={pendingCount}
+      />
+    ) : null;
+  }
+
   return (
     <form
       onSubmit={submitForm}
@@ -1577,11 +1656,12 @@ export default function CaseIntakeForm({
               {mode === "edit" ? "تعديل بيانات الحالة" : "تسجيل حالة جديدة"}
             </h1>
             <p className="mt-2 text-sm text-on-surface-variant">
-              نموذج خفيف وعملي: رب الأسرة، أفراد الأسرة، السكن، الحيازة،
-              المالية، ثم الدعم وقرار الباحث.
+              {visit
+                ? "اكتب بيانات الأسرة واحتياجها، ثم ابعت الحالة. المطلوب الاسم والمركز ونوع الدعم، والباقي على قد المتاح."
+                : "نموذج خفيف وعملي: رب الأسرة، أفراد الأسرة، السكن، الحيازة، المالية، ثم الدعم وقرار الباحث."}
             </p>
           </div>
-          <div className="grid gap-3 text-sm text-on-surface-variant sm:grid-cols-2">
+          {!visit && <div className="grid gap-3 text-sm text-on-surface-variant sm:grid-cols-2">
             <div className="rounded-2xl bg-surface-container-lowest px-4 py-3">
               <span className="block text-xs">كود الحالة</span>
               <strong className="mt-1 block text-on-surface">
@@ -1610,7 +1690,7 @@ export default function CaseIntakeForm({
                   : "لم يتم بعد"}
               </strong>
             </div>
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -1622,6 +1702,25 @@ export default function CaseIntakeForm({
         onToggle={toggleSection}
       >
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-6">
+          {visit ? (
+          <label className="xl:col-span-1">
+            <span className="mb-2 block text-sm font-bold text-on-surface">
+              الحالة الاجتماعية
+            </span>
+            <select
+              value={draft.formData.person.socialStatus ?? ""}
+              onChange={(event) => updatePerson("socialStatus", event.target.value)}
+              className="w-full rounded-2xl border border-outline-variant/50 bg-white py-3 px-4 text-sm outline-none focus:border-primary"
+            >
+              <option value="">غير محدد</option>
+              {SOCIAL_STATUSES.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </label>
+          ) : (
           <label className="xl:col-span-1">
             <span className="mb-2 block text-sm font-bold text-on-surface">
               كود الحالة
@@ -1632,6 +1731,7 @@ export default function CaseIntakeForm({
               className="w-full rounded-2xl border border-outline-variant/40 bg-surface-container-low py-3 px-4 text-sm text-on-surface-variant"
             />
           </label>
+          )}
           <label className="xl:col-span-2">
             <span className="mb-2 block text-sm font-bold text-on-surface">
               الاسم كامل
@@ -1670,13 +1770,32 @@ export default function CaseIntakeForm({
               الرقم القومي
             </span>
             <input
+              ref={nationalIdRef}
+              inputMode="numeric"
+              aria-invalid={errors.nationalId ? true : undefined}
+              aria-describedby={errors.nationalId ? "error-nationalId" : undefined}
               value={draft.formData.person.nationalId}
-              onChange={(event) =>
-                updatePerson("nationalId", event.target.value.replace(/\D/g, ""))
-              }
+              onChange={(event) => {
+                updatePerson(
+                  "nationalId",
+                  latinDigits(event.target.value).replace(/\D/g, ""),
+                );
+                clearError("nationalId");
+              }}
               placeholder="14 رقم"
-              className="w-full rounded-2xl border border-outline-variant/50 bg-white py-3 px-4 text-sm outline-none focus:border-primary"
+              className={`w-full rounded-2xl border bg-white py-3 px-4 text-sm outline-none focus:border-primary ${
+                errors.nationalId ? "border-error" : "border-outline-variant/50"
+              }`}
             />
+            {errors.nationalId ? (
+              <span
+                id="error-nationalId"
+                role="alert"
+                className="mt-2 block text-xs font-medium text-error"
+              >
+                {errors.nationalId}
+              </span>
+            ) : null}
           </label>
           <label className="xl:col-span-1">
             <span className="mb-2 block text-sm font-bold text-on-surface">
@@ -2556,8 +2675,12 @@ export default function CaseIntakeForm({
 
       <SectionCard
         id="support"
-        title="الدعم وقرار الباحث"
-        subtitle="أنواع الدعم المطلوبة، ثم ملخص الحالة وملاحظات الباحث وقراره."
+        title={visit ? "الدعم المطلوب" : "الدعم وقرار الباحث"}
+        subtitle={
+          visit
+            ? "أنواع الدعم المطلوبة، ثم ملخص الحالة."
+            : "أنواع الدعم المطلوبة، ثم ملخص الحالة وملاحظات الباحث وقراره."
+        }
         open={sectionsOpen.support}
         onToggle={toggleSection}
       >
@@ -2810,7 +2933,7 @@ export default function CaseIntakeForm({
           <div>
             <div className="rounded-3xl border border-outline-variant/20 bg-surface-container-lowest/60 p-5">
               <h3 className="mb-4 text-lg font-bold text-on-surface">
-                ملخص الحالة وملاحظات الباحث
+                {visit ? "ملخص الحالة" : "ملخص الحالة وملاحظات الباحث"}
               </h3>
               <div className="grid gap-4">
                 <label className="block">
@@ -2845,7 +2968,7 @@ export default function CaseIntakeForm({
                 )}
                 <label className="block">
                   <span className="mb-2 block text-sm font-bold text-on-surface">
-                    ملخص الحالة / الاحتياج وملاحظات الباحث
+                    {visit ? "ملخص الحالة والاحتياج" : "ملخص الحالة / الاحتياج وملاحظات الباحث"}
                   </span>
                   <textarea
                     rows={6}
@@ -2863,7 +2986,11 @@ export default function CaseIntakeForm({
                         },
                       }))
                     }
-                    placeholder="اكتب ملخص الحالة والاحتياج وملاحظات الباحث (مثال: وصف الغرف، تفاصيل إضافية...)"
+                    placeholder={
+                      visit
+                        ? "اكتب اللي شفته واحتياج الأسرة"
+                        : "اكتب ملخص الحالة والاحتياج وملاحظات الباحث (مثال: وصف الغرف، تفاصيل إضافية...)"
+                    }
                     className="w-full rounded-2xl border border-outline-variant/50 bg-white py-3 px-4 text-sm outline-none focus:border-primary"
                   />
                 </label>
@@ -2925,7 +3052,13 @@ export default function CaseIntakeForm({
                 disabled={saving}
                 className="rounded-2xl bg-primary px-6 py-3 text-sm font-bold text-white shadow-lg shadow-primary/20 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {saving ? "جاري الحفظ..." : "حفظ الكارت"}
+                {visit
+                  ? saving
+                    ? "جاري الإرسال..."
+                    : "إرسال الحالة"
+                  : saving
+                    ? "جاري الحفظ..."
+                    : "حفظ الكارت"}
               </button>
               {caseRecord ? (
                 <Link

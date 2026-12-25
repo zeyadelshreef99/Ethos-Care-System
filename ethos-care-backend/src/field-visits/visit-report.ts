@@ -8,6 +8,7 @@ export interface Volunteer {
 }
 
 interface ReportCase {
+  caseType: string;
   lifecycleStatus: string;
   priority: string;
   nationalId: string | null;
@@ -42,6 +43,15 @@ export function buildVisitReport(
       .map((item) => item.name as string);
     const disability = support?.disabilitySupportType?.trim();
     if (disability) names.push(disability);
+    // نوع الدعم يكفي لو المتطوع لم يحدد بندًا تحته
+    if (!names.length) {
+      names.push(
+        ...c.caseType
+          .split(/[،,]/)
+          .map((type) => type.trim())
+          .filter(Boolean),
+      );
+    }
     for (const name of names) needs.set(name, (needs.get(name) ?? 0) + 1);
   }
 
