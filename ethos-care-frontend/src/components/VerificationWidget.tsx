@@ -20,13 +20,13 @@ export default function VerificationWidget() {
           onClick={() => { setActiveTab("member"); setInputValue(""); }}
           className={`font-bold text-lg pb-4 -mb-[17px] transition-colors border-b-2 ${activeTab === "member" ? "border-primary text-primary" : "border-transparent text-on-surface-variant hover:text-on-surface"}`}
         >
-          التحقق من العضوية
+          الاستعلام بالرقم القومي
         </button>
         <button
           onClick={() => { setActiveTab("request"); setInputValue(""); }}
           className={`font-bold text-lg pb-4 -mb-[17px] transition-colors border-b-2 ${activeTab === "request" ? "border-primary text-primary" : "border-transparent text-on-surface-variant hover:text-on-surface"}`}
         >
-          التحقق من الطلب
+          الاستعلام برقم الطلب
         </button>
       </div>
 
@@ -52,7 +52,7 @@ export default function VerificationWidget() {
         </button>
       </div>
       <p className="text-xs text-on-surface-variant font-medium">
-        {activeTab === "member" ? "يمكنك التحقق من حالة عضويتك باستخدام الرقم القومي الخاص بك." : "يمكنك التحقق من حالة طلبك الخاص باستخدام رقم الطلب الذي تم تزويدك به."}
+        {activeTab === "member" ? "اعرف مرحلة آخر طلب ليك بالرقم القومي." : "اعرف مرحلة طلبك برقم الطلب اللي استلمته."}
       </p>
     </div>
   );

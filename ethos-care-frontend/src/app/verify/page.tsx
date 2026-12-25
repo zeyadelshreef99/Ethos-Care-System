@@ -3,18 +3,10 @@
 import { publicService } from "@/services/public.service";
 import PublicFooter from "@/components/layout/PublicFooter";
 import PublicHeader from "@/components/layout/PublicHeader";
-import { VerifyMemberResponse, VerifyRequestResponse } from "@/types/api";
+import { lifecycleOf } from "@/lib/caseLabels";
 import { AxiosError } from "axios";
 import { useSearchParams } from "next/navigation";
-import { ReactNode, Suspense, useEffect, useState } from "react";
-
-function StatusBadge({ children }: { children: ReactNode }) {
-  return (
-    <span className="inline-flex rounded-full bg-primary/10 text-primary px-3 py-1 text-xs font-bold">
-      {children}
-    </span>
-  );
-}
+import { Suspense, useEffect, useState } from "react";
 
 function VerifyContent() {
   const searchParams = useSearchParams();
@@ -22,8 +14,7 @@ function VerifyContent() {
   const id = searchParams.get("id");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [requestData, setRequestData] = useState<VerifyRequestResponse | null>(null);
-  const [memberData, setMemberData] = useState<VerifyMemberResponse | null>(null);
+  const [stage, setStage] = useState("");
 
   useEffect(() => {
     const loadVerification = async () => {
@@ -35,17 +26,14 @@ function VerifyContent() {
 
       setLoading(true);
       setError("");
-      setRequestData(null);
-      setMemberData(null);
+      setStage("");
 
       try {
-        if (type === "member") {
-          const response = await publicService.verifyMember(id);
-          setMemberData(response);
-        } else {
-          const response = await publicService.verifyRequest(id);
-          setRequestData(response);
-        }
+        const { lifecycleStatus } =
+          type === "member"
+            ? await publicService.verifyMember(id)
+            : await publicService.verifyRequest(id);
+        setStage(lifecycleStatus);
       } catch (loadError) {
         console.error(loadError);
         const message =
@@ -82,103 +70,18 @@ function VerifyContent() {
     );
   }
 
-  if (requestData) {
-    return (
-      <div className="bg-white p-12 rounded-3xl border border-outline-variant/30 shadow-sm max-w-2xl mx-auto">
-        <div className="text-center mb-8">
-          <span className="material-symbols-outlined text-6xl text-primary mb-6">verified</span>
-          <h2 className="text-3xl font-bold text-on-surface mb-4">نتيجة التحقق من الطلب</h2>
-          <p className="text-lg text-on-surface-variant">
-            رقم الطلب:
-            <strong className="text-primary mr-2" dir="ltr">{requestData.id}</strong>
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-          <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4">
-            <p className="text-on-surface-variant mb-1">اسم مقدم الطلب</p>
-            <p className="font-bold">{requestData.applicantName}</p>
-          </div>
-          <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4">
-            <p className="text-on-surface-variant mb-1">نوع الحالة</p>
-            <p className="font-bold">{requestData.caseType}</p>
-          </div>
-          <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4">
-            <p className="text-on-surface-variant mb-1">مرحلة التنفيذ</p>
-            <StatusBadge>{requestData.lifecycleStatus}</StatusBadge>
-          </div>
-          <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4">
-            <p className="text-on-surface-variant mb-1">قرار الحالة</p>
-            <StatusBadge>{requestData.decisionStatus}</StatusBadge>
-          </div>
-          <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4">
-            <p className="text-on-surface-variant mb-1">تاريخ التسجيل</p>
-            <p className="font-bold">{new Date(requestData.createdAt).toLocaleDateString("ar-EG")}</p>
-          </div>
-          <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4">
-            <p className="text-on-surface-variant mb-1">رقم التواصل</p>
-            <p className="font-bold" dir="ltr">{requestData.phone || "غير متاح"}</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="bg-white p-12 rounded-3xl border border-outline-variant/30 shadow-sm max-w-2xl mx-auto">
-      <div className="text-center mb-8">
-        <span className="material-symbols-outlined text-6xl text-primary mb-6">badge</span>
-        <h2 className="text-3xl font-bold text-on-surface mb-4">نتيجة التحقق من العضوية</h2>
-        <p className="text-lg text-on-surface-variant">
-          الرقم القومي:
-          <strong className="text-primary mr-2" dir="ltr">{memberData?.nationalId || id}</strong>
-        </p>
-      </div>
-
-      <div className="space-y-4">
-        <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4">
-          <p className="text-on-surface-variant mb-1">اسم رب الأسرة</p>
-          <p className="font-bold">{memberData?.headName}</p>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4">
-            <p className="text-on-surface-variant mb-1">الحالة</p>
-            <StatusBadge>{memberData?.status}</StatusBadge>
-          </div>
-          <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4">
-            <p className="text-on-surface-variant mb-1">المدينة</p>
-            <p className="font-bold">{memberData?.city}</p>
-          </div>
-          <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4">
-            <p className="text-on-surface-variant mb-1">الهاتف</p>
-            <p className="font-bold" dir="ltr">{memberData?.phone || "غير متاح"}</p>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4">
-          <p className="font-bold mb-3">أحدث الحالات المرتبطة</p>
-          {memberData?.recentCases.length ? (
-            <div className="space-y-3">
-              {memberData.recentCases.map((requestCase) => (
-                <div
-                  key={requestCase.id}
-                  className="flex items-center justify-between gap-3 rounded-2xl bg-white border border-outline-variant/20 px-4 py-3"
-                >
-                  <div>
-                    <p className="font-bold">{requestCase.caseType}</p>
-                    <p className="text-xs text-on-surface-variant" dir="ltr">
-                      {requestCase.id}
-                    </p>
-                  </div>
-                  <StatusBadge>{requestCase.lifecycleStatus}</StatusBadge>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-on-surface-variant">لا توجد حالات مرتبطة مسجلة حاليًا.</p>
-          )}
-        </div>
-      </div>
+    <div className="bg-white p-12 rounded-3xl border border-outline-variant/30 shadow-sm max-w-2xl mx-auto text-center">
+      <span className="material-symbols-outlined text-6xl text-primary mb-6">verified</span>
+      <h2 className="text-3xl font-bold text-on-surface mb-4">
+        {type === "member" ? "مرحلة آخر طلب" : "مرحلة الطلب"}
+      </h2>
+      <p className="inline-flex rounded-full bg-primary/10 px-5 py-2 text-lg font-bold text-primary">
+        {lifecycleOf(stage).label}
+      </p>
+      <p className="mt-6 text-sm text-on-surface-variant">
+        حفاظًا على الخصوصية لا تظهر هنا أي بيانات شخصية. لأي تفاصيل تواصل مع الجمعية.
+      </p>
     </div>
   );
 }
