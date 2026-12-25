@@ -77,65 +77,43 @@ export class PublicService {
     };
   }
 
+  // الاستعلام مفتوح بلا تسجيل دخول: لا يرجع منه إلا مرحلة الطلب، بلا أي بيانات
+  // شخصية، حتى لو كان السائل يعرف الرقم القومي أو رقم الطلب.
+
   async verifyRequest(requestId: string) {
-    const normalizedId = requestId.trim().toLowerCase();
-    const requestCase = await this.prisma.case.findFirst({
-      where: {
-        OR: [{ id: normalizedId }, { id: { startsWith: normalizedId } }],
-      },
-      include: {
-        family: {
-          select: {
-            headName: true,
-            phone: true,
-          },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+    const id = requestId.trim().toLowerCase();
+    // رقم الطلب الذي نعطيه 8 خانات على الأقل؛ الأقصر تخمين
+    const requestCase = /^[0-9a-f]{8}[0-9a-f-]{0,28}$/.test(id)
+      ? await this.prisma.case.findFirst({
+          where: { id: { startsWith: id } },
+          select: { lifecycleStatus: true },
+          orderBy: { createdAt: 'desc' },
+        })
+      : null;
 
     if (!requestCase) {
       throw new NotFoundException('لم يتم العثور على الطلب');
     }
-
-    return {
-      id: requestCase.id.slice(0, 8).toUpperCase(),
-      applicantName: requestCase.applicantName,
-      caseType: requestCase.caseType,
-      lifecycleStatus: requestCase.lifecycleStatus,
-      decisionStatus: requestCase.decisionStatus,
-      createdAt: requestCase.createdAt,
-      phone: requestCase.family?.phone || null,
-    };
+    return { lifecycleStatus: requestCase.lifecycleStatus };
   }
 
   async verifyMember(nationalId: string) {
-    const family = await this.prisma.family.findFirst({
+    const family = await this.prisma.family.findUnique({
       where: { nationalId: nationalId.trim() },
-      include: {
+      select: {
         cases: {
+          select: { lifecycleStatus: true },
           orderBy: { createdAt: 'desc' },
-          take: 3,
+          take: 1,
         },
       },
     });
 
-    if (!family) {
-      throw new NotFoundException('لم يتم العثور على بيانات مطابقة');
+    const latest = family?.cases[0];
+    if (!latest) {
+      throw new NotFoundException('لم يتم العثور على طلب بهذا الرقم');
     }
-
-    return {
-      headName: family.headName,
-      nationalId: family.nationalId,
-      status: family.status,
-      city: family.city,
-      phone: family.phone,
-      recentCases: family.cases.map((requestCase) => ({
-        id: requestCase.id.slice(0, 8).toUpperCase(),
-        caseType: requestCase.caseType,
-        lifecycleStatus: requestCase.lifecycleStatus,
-      })),
-    };
+    return { lifecycleStatus: latest.lifecycleStatus };
   }
 
   async saveContactMessage(data: ContactMessageDto) {

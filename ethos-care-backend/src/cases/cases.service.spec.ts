@@ -57,6 +57,17 @@ describe('CasesService', () => {
     jest.clearAllMocks();
   });
 
+  it('never loads the assigned researcher password with a case', async () => {
+    prisma.case.findUnique.mockResolvedValue({ id: 'case-1' });
+    await service.findOne('case-1');
+    const [query] = prisma.case.findUnique.mock.calls[0] as [
+      { include: { assignedTo: unknown } },
+    ];
+    expect(query.include.assignedTo).toEqual({
+      select: { id: true, name: true, role: true },
+    });
+  });
+
   it('should be defined', () => {
     expect(service).toBeDefined();
   });

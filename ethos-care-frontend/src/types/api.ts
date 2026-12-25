@@ -225,7 +225,7 @@ export interface CaseRecord {
   createdAt: string;
   updatedAt?: string;
   family?: FamilyRecord | null;
-  assignedTo?: AppUser | null;
+  assignedTo?: Pick<AppUser, "id" | "name"> | null;
   history?: CaseHistoryRecord[];
 }
 
@@ -280,27 +280,9 @@ export interface RequestAidResponse {
   message: string;
 }
 
-export interface VerifyRequestResponse {
-  id: string;
-  applicantName: string;
-  caseType: string;
+/** الاستعلام العام يرجع مرحلة الطلب فقط، بلا بيانات شخصية */
+export interface VerifyResponse {
   lifecycleStatus: string;
-  decisionStatus: string;
-  createdAt: string;
-  phone?: string | null;
-}
-
-export interface VerifyMemberResponse {
-  headName: string;
-  nationalId?: string | null;
-  status: string;
-  city: string;
-  phone?: string | null;
-  recentCases: Array<{
-    id: string;
-    caseType: string;
-    lifecycleStatus: string;
-  }>;
 }
 
 export interface ContactMessagePayload {

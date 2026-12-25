@@ -4,8 +4,7 @@ import {
   RequestAidPayload,
   RequestAidResponse,
   SubmissionResponse,
-  VerifyMemberResponse,
-  VerifyRequestResponse,
+  VerifyResponse,
 } from "@/types/api";
 
 export const publicService = {
@@ -15,14 +14,14 @@ export const publicService = {
   },
 
   verifyRequest: async (requestId: string) => {
-    const response = await api.get<VerifyRequestResponse>(
+    const response = await api.get<VerifyResponse>(
       `/public/verify/request/${encodeURIComponent(requestId)}`,
     );
     return response.data;
   },
 
   verifyMember: async (nationalId: string) => {
-    const response = await api.get<VerifyMemberResponse>(
+    const response = await api.get<VerifyResponse>(
       `/public/verify/member/${encodeURIComponent(nationalId)}`,
     );
     return response.data;
