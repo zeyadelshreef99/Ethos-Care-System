@@ -390,7 +390,8 @@ export class CasesService {
             performedBy: { select: { id: true, name: true, role: true } },
           },
         },
-        assignedTo: true,
+        // الاسم فقط: السجل الكامل فيه كلمة مرور الموظف المشفّرة
+        assignedTo: { select: { id: true, name: true, role: true } },
       },
     });
     if (!foundCase) throw new NotFoundException('Case not found');

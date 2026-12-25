@@ -225,7 +225,7 @@ export interface CaseRecord {
   createdAt: string;
   updatedAt?: string;
   family?: FamilyRecord | null;
-  assignedTo?: AppUser | null;
+  assignedTo?: Pick<AppUser, "id" | "name"> | null;
   history?: CaseHistoryRecord[];
 }
 
