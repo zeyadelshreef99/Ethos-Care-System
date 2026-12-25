@@ -21,6 +21,7 @@ import { UsersModule } from './users/users.module';
 import { NewsModule } from './news/news.module';
 import { PublicModule } from './public/public.module';
 import { CmsModule } from './cms/cms.module';
+import { FieldVisitsModule } from './field-visits/field-visits.module';
 import {
   RateLimitMiddleware,
   AuthRateLimitMiddleware,
@@ -41,6 +42,7 @@ import {
     NewsModule,
     PublicModule,
     CmsModule,
+    FieldVisitsModule,
   ],
   controllers: [AppController, FamiliesController],
   providers: [AppService, FamiliesService],

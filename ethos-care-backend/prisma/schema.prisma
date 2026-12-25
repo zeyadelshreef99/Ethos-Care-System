@@ -19,30 +19,80 @@ model User {
   assignedCases Case[]
   actions       CaseHistory[]
   news          News[]
+  fieldVisits   FieldVisit[]
 }
 
 model Case {
-  id                      String        @id @default(uuid())
+  id                      String            @id @default(uuid())
   applicantName           String
   nationalId              String?
-  caseType                String        @default("غير محدد")
-  status                  String        @default("قيد المراجعة")
-  lifecycleStatus         String        @default("DRAFT")
-  completenessStatus      String        @default("MISSING_DOCUMENTS")
-  decisionStatus          String        @default("PENDING_DECISION")
-  priority                String        @default("NORMAL")
-  location                String        @default("بني سويف")
+  caseType                String            @default("غير محدد")
+  status                  String            @default("قيد المراجعة")
+  lifecycleStatus         String            @default("DRAFT")
+  completenessStatus      String            @default("MISSING_DOCUMENTS")
+  decisionStatus          String            @default("PENDING_DECISION")
+  priority                String            @default("NORMAL")
+  location                String            @default("بني سويف")
   description             String?
   formData                Json?
   familyId                String?
   assignedToId            String?
-  requiresCommitteeReview Boolean       @default(false)
-  lastActionAt            DateTime      @default(now())
-  createdAt               DateTime      @default(now())
-  updatedAt               DateTime      @updatedAt
-  assignedTo              User?         @relation(fields: [assignedToId], references: [id])
-  family                  Family?       @relation(fields: [familyId], references: [id])
+  requiresCommitteeReview Boolean           @default(false)
+  lastActionAt            DateTime          @default(now())
+  createdAt               DateTime          @default(now())
+  updatedAt               DateTime          @updatedAt
+  // حالة سجّلها متطوع من لينك نزولة
+  visitId                 String?
+  visitParticipantId      String?
+  // رقم يولّده موبايل المتطوع: إعادة الإرسال بعد انقطاع النت لا تكرّر الحالة
+  submissionId            String?           @unique
+  visitLate               Boolean           @default(false)
+  visitNewFamily          Boolean           @default(false)
+  assignedTo              User?             @relation(fields: [assignedToId], references: [id])
+  visit                   FieldVisit?       @relation(fields: [visitId], references: [id])
+  visitParticipant        VisitParticipant? @relation(fields: [visitParticipantId], references: [id])
+  family                  Family?           @relation(fields: [familyId], references: [id])
   history                 CaseHistory[]
+
+  @@index([visitId])
+  @@index([visitParticipantId])
+}
+
+// نزولة ميدانية: لينك مؤقت يسجّل منه المتطوعون حالات جديدة بدون حساب
+model FieldVisit {
+  id           String             @id @default(uuid())
+  name         String
+  place        String?
+  token        String             @unique
+  endsAt       DateTime
+  closedAt     DateTime?
+  createdById  String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  createdBy    User?              @relation(fields: [createdById], references: [id])
+  participants VisitParticipant[]
+  cases        Case[]
+}
+
+// متطوع إدارة الحالة: الموبايل هو هويته عبر كل النزولات
+model VisitVolunteer {
+  id             String             @id @default(uuid())
+  name           String
+  phone          String             @unique
+  createdAt      DateTime           @default(now())
+  participations VisitParticipant[]
+}
+
+model VisitParticipant {
+  id          String         @id @default(uuid())
+  visitId     String
+  volunteerId String
+  joinedAt    DateTime       @default(now())
+  visit       FieldVisit     @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  volunteer   VisitVolunteer @relation(fields: [volunteerId], references: [id], onDelete: Cascade)
+  cases       Case[]
+
+  @@unique([visitId, volunteerId])
 }
 
 model CaseHistory {

@@ -6,5 +6,6 @@ import { CasePdfService } from './case-pdf.service';
 @Module({
   controllers: [CasesController],
   providers: [CasesService, CasePdfService],
+  exports: [CasesService],
 })
 export class CasesModule {}

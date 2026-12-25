@@ -42,6 +42,7 @@ interface CaseFormPerson {
   fullName?: string;
   nationalId?: string;
   mobile?: string;
+  socialStatus?: string;
   job?: string;
   monthlyIncome?: string;
   center?: string;
@@ -66,6 +67,27 @@ interface CaseFormMember {
   educationStage?: string;
   schoolYear?: string;
 }
+
+/** حالة سجّلها متطوع من لينك نزولة */
+export interface VisitCaseInput {
+  submissionId: string;
+  visitId: string;
+  visitName: string;
+  participantId: string;
+  volunteerName: string;
+  assignedToId: string | null;
+  late: boolean;
+  applicantName: string;
+  nationalId?: string;
+  caseType: string;
+  priority?: string;
+  location?: string;
+  description?: string;
+  formData: Record<string, unknown>;
+}
+
+const isUniqueClash = (error: unknown) =>
+  (error as { code?: string } | null)?.code === 'P2002';
 
 @Injectable()
 export class CasesService {
@@ -170,13 +192,30 @@ export class CasesService {
       }
     }
 
+    const created = await this.createFamily(
+      tx,
+      params.applicantName,
+      nationalId,
+      person,
+      members,
+    );
+    return created.id;
+  }
+
+  private createFamily(
+    tx: Prisma.TransactionClient,
+    applicantName: string | undefined,
+    nationalId: string | null,
+    person: CaseFormPerson,
+    members: CaseFormMember[] | null,
+  ) {
     const validMembers = (members ?? []).filter((m) => (m.name ?? '').trim());
-    const created = await tx.family.create({
+    return tx.family.create({
       data: {
-        headName:
-          (params.applicantName ?? person.fullName ?? '').trim() || 'بدون اسم',
+        headName: (applicantName ?? person.fullName ?? '').trim() || 'بدون اسم',
         nationalId,
         phone: person.mobile || null,
+        socialStatus: person.socialStatus || undefined,
         job: person.job || null,
         income: person.monthlyIncome ? String(person.monthlyIncome) : null,
         city: person.center || undefined,
@@ -191,7 +230,6 @@ export class CasesService {
           : undefined,
       },
     });
-    return created.id;
   }
 
   /**
@@ -315,6 +353,109 @@ export class CasesService {
       });
 
       return newCase;
+    });
+  }
+
+  /**
+   * حالة من لينك نزولة. الأسرة المسجّلة من قبل تُربط بها الحالة دون أي تعديل
+   * على ملفها، وما كتبه المتطوع مختلفًا عنها يُسجَّل للباحث في سجل الحالة.
+   */
+  async createFromVisit(input: VisitCaseInput): Promise<void> {
+    try {
+      await this.saveVisitCase(input);
+    } catch (error) {
+      // متطوعان سجّلا نفس الرقم القومي، أو نفس الحالة، في نفس اللحظة: المحاولة
+      // الثانية تجد السجل الذي سبقها
+      if (!isUniqueClash(error)) throw error;
+      await this.saveVisitCase(input);
+    }
+  }
+
+  private async saveVisitCase(input: VisitCaseInput): Promise<void> {
+    const { person, members } = this.extractFamilyForm(input.formData);
+    const nationalId = input.nationalId?.trim() || null;
+
+    await this.prisma.$transaction(async (tx) => {
+      const sent = await tx.case.findUnique({
+        where: { submissionId: input.submissionId },
+        select: { id: true },
+      });
+      if (sent) return;
+
+      const existing = nationalId
+        ? await tx.family.findUnique({ where: { nationalId } })
+        : null;
+      const family =
+        existing ??
+        (await this.createFamily(
+          tx,
+          input.applicantName,
+          nationalId,
+          { ...person, socialStatus: person.socialStatus || 'غير محدد' },
+          members,
+        ));
+
+      const newCase = await tx.case.create({
+        data: {
+          applicantName: input.applicantName,
+          nationalId,
+          caseType: input.caseType,
+          priority: input.priority,
+          location: input.location,
+          description: input.description,
+          formData: input.formData as Prisma.InputJsonValue,
+          familyId: family.id,
+          assignedToId: input.assignedToId,
+          lifecycleStatus: 'DRAFT',
+          completenessStatus: nationalId ? 'COMPLETE' : 'MISSING_NATIONAL_ID',
+          decisionStatus: 'PENDING_DECISION',
+          visitId: input.visitId,
+          visitParticipantId: input.participantId,
+          submissionId: input.submissionId,
+          visitLate: input.late,
+          visitNewFamily: !existing,
+        },
+      });
+
+      const notes = [
+        `نزولة «${input.visitName}» — المتطوع: ${input.volunteerName}`,
+      ];
+      if (existing) {
+        const written: Array<[string, string | undefined, string | null]> = [
+          ['الاسم', input.applicantName, existing.headName],
+          ['الموبايل', person.mobile, existing.phone],
+          ['المركز', person.center, existing.city],
+          ['القرية', person.village, existing.village],
+          ['العنوان', person.detailedAddress, existing.addressDetails],
+          ['العمل', person.job, existing.job],
+          ['الدخل', person.monthlyIncome, existing.income],
+        ];
+        const differences = written
+          .filter(
+            ([, value, saved]) =>
+              value?.trim() && value.trim() !== (saved ?? '').trim(),
+          )
+          .map(([label, value]) => `${label}: ${value?.trim()}`);
+        const names = (members ?? [])
+          .map((member) => (member.name ?? '').trim())
+          .filter(Boolean);
+        if (names.length) differences.push(`الأفراد: ${names.join('، ')}`);
+        notes.push(
+          differences.length
+            ? `الأسرة مسجلة من قبل ولم يتغير ملفها. المتطوع كتب: ${differences.join(' | ')}`
+            : 'الأسرة مسجلة من قبل ولم يتغير ملفها',
+        );
+      }
+
+      await tx.caseHistory.create({
+        data: {
+          caseId: newCase.id,
+          toLifecycleStatus: 'DRAFT',
+          toDecisionStatus: 'PENDING_DECISION',
+          action: 'CREATED_FIELD_VISIT',
+          reason: notes.join('. '),
+        },
+      });
     });
   }
 

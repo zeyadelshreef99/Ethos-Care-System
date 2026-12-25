@@ -104,6 +104,73 @@ describe('CasesService', () => {
     expect(prisma.case.create).not.toHaveBeenCalled();
   });
 
+  describe('createFromVisit', () => {
+    const input = {
+      submissionId: 's1',
+      visitId: 'visit-1',
+      visitName: 'إهناسيا',
+      participantId: 'p1',
+      volunteerName: 'أحمد',
+      assignedToId: 'u1',
+      late: false,
+      applicantName: 'محمد علي',
+      nationalId: '29001012200011',
+      caseType: 'مواد غذائية',
+      formData: {
+        person: { mobile: '01099999999' },
+        family: { members: [{ name: 'سارة' }] },
+      },
+    };
+
+    it('attaches to a known family without touching its file', async () => {
+      prisma.case.findUnique.mockResolvedValue(null);
+      prisma.family.findUnique.mockResolvedValue({
+        id: 'family-1',
+        headName: 'محمد علي',
+        phone: '01011111111',
+      });
+      prisma.case.create.mockResolvedValue({ id: 'case-1' });
+
+      await service.createFromVisit(input);
+
+      expect(prisma.family.create).not.toHaveBeenCalled();
+      expect(prisma.family.update).not.toHaveBeenCalled();
+      expect(prisma.familyMember.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.familyMember.createMany).not.toHaveBeenCalled();
+      expect(firstData(prisma.case.create)).toMatchObject({
+        familyId: 'family-1',
+        visitNewFamily: false,
+        assignedToId: 'u1',
+      });
+      const { reason } = firstData(prisma.caseHistory.create);
+      expect(reason).toContain('الموبايل: 01099999999');
+      expect(reason).toContain('الأفراد: سارة');
+      expect(reason).not.toContain('الاسم:');
+    });
+
+    it('creates nothing when the same submission arrives again', async () => {
+      prisma.case.findUnique.mockResolvedValue({ id: 'case-1' });
+      await service.createFromVisit(input);
+      expect(prisma.case.create).not.toHaveBeenCalled();
+      expect(prisma.family.create).not.toHaveBeenCalled();
+    });
+
+    it('joins the family another volunteer has just created', async () => {
+      prisma.case.findUnique.mockResolvedValue(null);
+      prisma.family.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'family-2', headName: 'محمد علي' });
+      prisma.family.create.mockRejectedValueOnce({ code: 'P2002' });
+      prisma.case.create.mockResolvedValue({ id: 'case-2' });
+      await service.createFromVisit(input);
+      expect(prisma.case.create).toHaveBeenCalledTimes(1);
+      expect(firstData(prisma.case.create)).toMatchObject({
+        familyId: 'family-2',
+        visitNewFamily: false,
+      });
+    });
+  });
+
   it('syncs family members from the form into the family record', async () => {
     prisma.family.findUnique.mockResolvedValue({ id: 'family-1' });
     prisma.family.update.mockResolvedValue({ id: 'family-1' });

@@ -1,7 +1,7 @@
 // تجميع أرقام استمارة الحالة: كم مرة طُلب كل بند دعم (لحوم، سلة غذائية...)،
 // وكم منها اعتُمد، وإجمالي تكلفته، مع أنواع التدخل والتصنيفات.
 
-const APPROVED_STAGES = ['APPROVED', 'EXECUTION', 'COMPLETED'];
+export const APPROVED_STAGES = ['APPROVED', 'EXECUTION', 'COMPLETED'];
 const REJECTED_STAGES = ['REJECTED', 'TECH_REJECTED'];
 
 // بنود نُقلت لقسم آخر بعد فصل المواد الغذائية عن الدعم الموسمي (الحالات القديمة مخزّنة بالقسم القديم)
